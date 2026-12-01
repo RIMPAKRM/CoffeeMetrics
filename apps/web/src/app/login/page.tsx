@@ -54,7 +54,7 @@ export default function LoginPage() {
     <div className="flex min-h-[calc(100vh-56px)] items-center justify-center p-4 sm:p-8 lg:min-h-screen">
       <Card className="grid w-full max-w-4xl overflow-hidden rounded-3xl border-border/70 shadow-[0_8px_40px_rgba(60,40,20,0.12)] lg:grid-cols-[1.1fr_1fr]">
         {/* Brand panel */}
-        <div className="relative hidden flex-col justify-between bg-coffee-950 bg-[radial-gradient(120%_120%_at_0%_0%,#6b3a1a_0%,#2b1a0e_55%,#1c1108_100%)] p-8 text-cream lg:flex">
+        <div className="relative hidden flex-col justify-between bg-[linear-gradient(155deg,#5a3016_0%,#2b1a0e_55%,#170e07_100%)] p-8 text-cream lg:flex">
           <div className="flex items-center gap-2.5">
             <div className="flex size-9 items-center justify-center rounded-xl bg-brand">
               <Coffee className="size-5 text-white" strokeWidth={2.2} />

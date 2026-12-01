@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CATEGORY_COLORS } from "@app/shared";
+import type Database from "better-sqlite3";
 import { hashPassword } from "../lib/auth";
 import { addDays, startOfDay } from "../lib/time";
 import { sqlite } from "./index";
@@ -17,7 +18,7 @@ function mulberry32(seed: number) {
   };
 }
 
-const rand = mulberry32(20261019);
+let rand = mulberry32(20261019);
 const pick = <T>(arr: T[]) => arr[Math.floor(rand() * arr.length)];
 
 function weighted<T>(items: T[], weight: (t: T) => number): T {
@@ -115,6 +116,183 @@ export const DEMO_USER = {
   name: "Демо Управляющий",
 };
 
+interface SimItem {
+  id: number;
+  price: number;
+  w: number;
+}
+
+/** Generates orders for [fromDay..toDay] for one location; numbering continues from startNumber. */
+function genOrdersRange(
+  insOrder: Database.Statement,
+  insOrderItem: Database.Statement,
+  items: SimItem[],
+  locId: number,
+  basePerDay: number,
+  startNumber: number,
+  fromDay: Date,
+  toDay: Date,
+  now: Date,
+): { orders: number; items: number } {
+  let orderCount = 0;
+  let itemCount = 0;
+  let orderNumber = startNumber;
+  const today = startOfDay(now);
+
+  for (let day = new Date(fromDay); day <= toDay; day = addDays(day, 1)) {
+    const weekday = (day.getDay() + 6) % 7; // 0=Mon
+    const daysAgo = Math.round((today.getTime() - day.getTime()) / 86_400_000);
+    // gentle upward trend: last 90 days ≈ +9-10% vs previous 90
+    const trend = 1 + 0.18 * (1 - daysAgo / DAYS_BACK);
+    const expected =
+      basePerDay * WEEKDAY_FACTOR[weekday] * trend * (0.86 + rand() * 0.28);
+    const count = Math.max(6, Math.round(expected));
+    const hourWeights = weekday >= 5 ? HOUR_WEEKEND : HOUR_WEEKDAY;
+    const hourTotal = hourWeights.reduce((a, b) => a + b, 0);
+
+    for (let k = 0; k < count; k++) {
+      let r = rand() * hourTotal;
+      let hour = HOURS[HOURS.length - 1];
+      for (let hi = 0; hi < HOURS.length; hi++) {
+        r -= hourWeights[hi];
+        if (r <= 0) {
+          hour = HOURS[hi];
+          break;
+        }
+      }
+      const ts = new Date(day);
+      ts.setHours(hour, Math.floor(rand() * 60), Math.floor(rand() * 60), 0);
+      if (ts > now) continue;
+
+      const nLines = pick([1, 1, 1, 1, 1, 1, 2, 2, 2, 3]);
+      const chosen = new Map<number, number>();
+      for (let j = 0; j < nLines; j++) {
+        const it = weighted(items, (i) => i.w);
+        const qty = rand() < 0.88 ? 1 : 2;
+        chosen.set(it.id, (chosen.get(it.id) ?? 0) + qty);
+      }
+      let total = 0;
+      const lines: [number, number, number][] = [];
+      for (const [itemId, qty] of chosen) {
+        const price = items.find((i) => i.id === itemId)?.price ?? 0;
+        total += price * qty;
+        lines.push([itemId, qty, price]);
+      }
+
+      const minutesAgo = (now.getTime() - ts.getTime()) / 60_000;
+      let status: string;
+      if (minutesAgo < 15) {
+        status = rand() < 0.65 ? "preparing" : "served";
+      } else {
+        status = rand() < 0.025 ? "cancelled" : "served";
+      }
+
+      const orderId = Number(
+        insOrder.run(orderNumber++, locId, status, total, ts.getTime())
+          .lastInsertRowid,
+      );
+      orderCount++;
+      for (const [itemId, qty, price] of lines) {
+        insOrderItem.run(orderId, itemId, qty, price);
+        itemCount++;
+      }
+    }
+  }
+  return { orders: orderCount, items: itemCount };
+}
+
+/**
+ * Fills history holes: whole days with zero orders between the first and last
+ * seeded day, plus any day that has only stray simulator orders (<60).
+ * Keeps the demo window alive no matter when the DB was originally seeded.
+ */
+export function topUpOrders(log: (msg: string) => void): void {
+  const started = Date.now();
+  const now = new Date();
+  const today = startOfDay(now);
+
+  const rows = sqlite
+    .prepare(
+      "SELECT date(created_at/1000,'unixepoch','localtime') AS d, COUNT(*) AS c " +
+        "FROM orders GROUP BY d ORDER BY d",
+    )
+    .all() as { d: string; c: number }[];
+  if (rows.length === 0) return; // empty DB is seedIfEmpty's job
+
+  const toDay = (s: string) => startOfDay(new Date(`${s}T00:00:00`));
+  const missing: [Date, Date][] = [];
+
+  // interior holes
+  let prev = toDay(rows[0].d);
+  for (const r of rows) {
+    const cur = toDay(r.d);
+    if (addDays(prev, 1) < cur)
+      missing.push([addDays(prev, 1), addDays(cur, -1)]);
+    if (cur < today && r.c < 60) missing.push([cur, cur]); // thin day
+    prev = cur;
+  }
+  // tail hole up to today
+  if (prev < today) missing.push([addDays(prev, 1), today]);
+  // thin "today" — only simulator ticks so far
+  else if (rows[rows.length - 1].c < 60) missing.push([today, today]);
+
+  if (missing.length === 0) return;
+
+  const items = sqlite
+    .prepare("SELECT id, price, popularity AS w FROM menu_items")
+    .all() as SimItem[];
+  const locs = sqlite.prepare("SELECT id, name FROM locations").all() as {
+    id: number;
+    name: string;
+  }[];
+  const locNumber = sqlite.prepare(
+    "SELECT COALESCE(MAX(number), 0) + 1 AS n FROM orders WHERE location_id = ?",
+  );
+  const insOrder = sqlite.prepare(
+    "INSERT INTO orders (number, location_id, status, total, created_at) VALUES (?, ?, ?, ?, ?)",
+  );
+  const insOrderItem = sqlite.prepare(
+    "INSERT INTO order_items (order_id, menu_item_id, qty, price) VALUES (?, ?, ?, ?)",
+  );
+
+  // Fresh PRNG stream so the top-up doesn't shadow the original sequence
+  rand = mulberry32(20261201);
+  let orders = 0;
+  let itemLines = 0;
+
+  sqlite.exec("BEGIN");
+  try {
+    for (const loc of locs) {
+      const base =
+        LOCATIONS.find((l) => l.name === loc.name)?.basePerDay ?? 120;
+      let nextNumber = (locNumber.get(loc.id) as { n: number }).n;
+      for (const [from, to] of missing) {
+        const n = genOrdersRange(
+          insOrder,
+          insOrderItem,
+          items,
+          loc.id,
+          base,
+          nextNumber,
+          from,
+          to,
+          now,
+        );
+        nextNumber += n.orders;
+        orders += n.orders;
+        itemLines += n.items;
+      }
+    }
+    sqlite.exec("COMMIT");
+  } catch (err) {
+    sqlite.exec("ROLLBACK");
+    throw err;
+  }
+  log(
+    `Topped up ${orders} orders / ${itemLines} items in ${missing.length} range(s) in ${((Date.now() - started) / 1000).toFixed(1)}s`,
+  );
+}
+
 /** Creates the demo account on any start — works on already-seeded DBs too. */
 export function ensureDemoUser(log: (msg: string) => void): void {
   const existing = sqlite
@@ -193,80 +371,20 @@ export function seed(log: (msg: string) => void = console.log): void {
     let itemCount = 0;
 
     for (let li = 0; li < LOCATIONS.length; li++) {
-      const loc = LOCATIONS[li];
-      const locId = locIds[li];
       // Orders are numbered per location, like a real POS would do
-      let orderNumber = 1 + Math.floor(rand() * 200);
-
-      for (let day = new Date(firstDay); day <= today; day = addDays(day, 1)) {
-        const weekday = (day.getDay() + 6) % 7; // 0=Mon
-        const daysAgo = Math.round(
-          (today.getTime() - day.getTime()) / 86_400_000,
-        );
-        // gentle upward trend: last 90 days ≈ +9-10% vs previous 90
-        const trend = 1 + 0.18 * (1 - daysAgo / DAYS_BACK);
-        const expected =
-          loc.basePerDay *
-          WEEKDAY_FACTOR[weekday] *
-          trend *
-          (0.86 + rand() * 0.28);
-        const count = Math.max(6, Math.round(expected));
-        const hourWeights = weekday >= 5 ? HOUR_WEEKEND : HOUR_WEEKDAY;
-        const hourTotal = hourWeights.reduce((a, b) => a + b, 0);
-
-        for (let k = 0; k < count; k++) {
-          let r = rand() * hourTotal;
-          let hour = HOURS[HOURS.length - 1];
-          for (let hi = 0; hi < HOURS.length; hi++) {
-            r -= hourWeights[hi];
-            if (r <= 0) {
-              hour = HOURS[hi];
-              break;
-            }
-          }
-          const ts = new Date(day);
-          ts.setHours(
-            hour,
-            Math.floor(rand() * 60),
-            Math.floor(rand() * 60),
-            0,
-          );
-          if (ts > now) continue;
-
-          const nLines = pick([1, 1, 1, 1, 1, 1, 2, 2, 2, 3]);
-          const chosen = new Map<number, number>();
-          for (let j = 0; j < nLines; j++) {
-            const it = weighted(items, (i) => i.w);
-            const qty = rand() < 0.88 ? 1 : 2;
-            chosen.set(it.id, (chosen.get(it.id) ?? 0) + qty);
-          }
-          let total = 0;
-          const lines: [number, number, number][] = [];
-          for (const [itemId, qty] of chosen) {
-            const price = items.find((i) => i.id === itemId)?.price ?? 0;
-            total += price * qty;
-            lines.push([itemId, qty, price]);
-          }
-
-          const minutesAgo = (now.getTime() - ts.getTime()) / 60_000;
-          let status: string;
-          if (minutesAgo < 15) {
-            status = rand() < 0.65 ? "preparing" : "served";
-          } else {
-            status = rand() < 0.025 ? "cancelled" : "served";
-          }
-
-          const orderId = Number(
-            insOrder.run(orderNumber++, locId, status, total, ts.getTime())
-              .lastInsertRowid,
-          );
-          orderCount++;
-          for (const [itemId, qty, price] of lines) {
-            insOrderItem.run(orderId, itemId, qty, price);
-            itemCount++;
-          }
-        }
-      }
+      const n = genOrdersRange(
+        insOrder,
+        insOrderItem,
+        items,
+        locIds[li],
+        LOCATIONS[li].basePerDay,
+        1 + Math.floor(rand() * 200),
+        firstDay,
+        today,
+        now,
+      );
+      orderCount += n.orders;
+      itemCount += n.items;
     }
 
     sqlite.exec("COMMIT");
