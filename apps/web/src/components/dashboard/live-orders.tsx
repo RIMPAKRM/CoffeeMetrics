@@ -1,8 +1,11 @@
 "use client";
 
 import { type LiveFeed, ORDER_STATUS_LABELS, type Order } from "@app/shared";
-import { Check, Clock } from "lucide-react";
+import { Check, Clock, Coffee } from "lucide-react";
 import Link from "next/link";
+import { useEffect, useRef } from "react";
+import { toast } from "sonner";
+import { AnimatedNumber } from "@/components/animated-number";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -45,6 +48,24 @@ export function LiveOrders({
   live: boolean;
   loading: boolean;
 }) {
+  // Toast on freshly appeared orders (skip the first snapshot)
+  const seenRef = useRef<Set<number> | null>(null);
+  useEffect(() => {
+    if (!feed) return;
+    const seen = seenRef.current;
+    if (seen && live) {
+      for (const o of feed.orders) {
+        if (!seen.has(o.id)) {
+          toast(`Новый заказ #${o.number}`, {
+            description: `${formatTenge(o.total)} · ${o.locationName}`,
+            icon: <Coffee className="size-4 text-brand" />,
+          });
+        }
+      }
+    }
+    seenRef.current = new Set(feed.orders.map((o) => o.id));
+  }, [feed, live]);
+
   return (
     <Card className="flex h-full flex-col rounded-2xl border-border/70 p-4 shadow-[0_1px_3px_rgba(60,40,20,0.06)] sm:p-5">
       <div className="flex items-center justify-between">
@@ -69,7 +90,10 @@ export function LiveOrders({
             <Skeleton className="mt-1.5 h-6 w-12" />
           ) : (
             <p className="mt-0.5 text-xl font-semibold text-coffee-950">
-              {formatInt(feed.today.ordersToday)}
+              <AnimatedNumber
+                value={feed.today.ordersToday}
+                format={formatInt}
+              />
             </p>
           )}
         </div>
@@ -79,7 +103,10 @@ export function LiveOrders({
             <Skeleton className="mt-1.5 h-6 w-20" />
           ) : (
             <p className="mt-0.5 text-xl font-semibold text-coffee-950">
-              {formatTenge(feed.today.revenueToday)}
+              <AnimatedNumber
+                value={feed.today.revenueToday}
+                format={formatTenge}
+              />
             </p>
           )}
         </div>

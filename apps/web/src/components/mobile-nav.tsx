@@ -5,10 +5,16 @@ import {
   Coffee,
   LayoutGrid,
   MapPin,
+  Moon,
   ShoppingBag,
+  Sun,
+  UserCircle,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useTheme } from "next-themes";
+import { useEffect, useState } from "react";
+import { useMe } from "@/lib/hooks";
 
 const NAV = [
   { href: "/", label: "Дашборд", icon: LayoutGrid },
@@ -17,8 +23,23 @@ const NAV = [
   { href: "/locations", label: "Точки", icon: MapPin },
 ];
 
+function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+}
+
 export function MobileNav() {
   const pathname = usePathname();
+  const me = useMe();
+  const { resolvedTheme, setTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const dark = mounted && resolvedTheme === "dark";
+  const user = me.data;
 
   return (
     <>
@@ -33,6 +54,29 @@ export function MobileNav() {
         <span className="text-[16px] font-semibold tracking-tight">
           CoffeeMetrics
         </span>
+        <div className="ml-auto flex items-center gap-1">
+          <button
+            type="button"
+            aria-label={dark ? "Светлая тема" : "Тёмная тема"}
+            onClick={() => setTheme(dark ? "light" : "dark")}
+            className="flex size-10 items-center justify-center rounded-lg text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          >
+            {dark ? <Sun className="size-5" /> : <Moon className="size-5" />}
+          </button>
+          <Link
+            href={user ? "/account" : "/login"}
+            aria-label={user ? "Личный кабинет" : "Войти"}
+            className="flex size-10 items-center justify-center rounded-lg text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          >
+            {user ? (
+              <span className="flex size-7 items-center justify-center rounded-lg bg-sidebar-primary text-[10px] font-bold text-sidebar-primary-foreground">
+                {initials(user.name)}
+              </span>
+            ) : (
+              <UserCircle className="size-5" />
+            )}
+          </Link>
+        </div>
       </header>
 
       {/* Bottom tab bar */}

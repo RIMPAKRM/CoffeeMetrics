@@ -1,19 +1,24 @@
 "use client";
 
 import type {
+  AuthUser,
   CategoryShare,
+  ChangePasswordInput,
   HourlyLoad,
   LiveFeed,
   Location,
   LocationStat,
+  LoginInput,
   MenuItemStat,
   OrderListResponse,
   OrdersQuery,
+  RegisterInput,
   RevenuePoint,
   Summary,
   TopItem,
+  UpdateProfileInput,
 } from "@app/shared";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "./api";
 
 export interface MetricsParams {
@@ -164,5 +169,60 @@ export function useLocationStats(period: number) {
       unwrap<LocationStat[]>(
         api.api.locations.stats.$get({ query: { period: String(period) } }),
       ),
+  });
+}
+
+// ---------- Auth ----------
+
+export function useMe() {
+  return useQuery({
+    queryKey: ["me"],
+    queryFn: async (): Promise<AuthUser | null> => {
+      const res = await api.api.auth.me.$get();
+      if (res.status === 401) return null;
+      return unwrap<AuthUser>(res);
+    },
+    staleTime: 60_000,
+  });
+}
+
+function useAuthMutation<TInput>(fn: (input: TInput) => Promise<AuthUser>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: (user) => qc.setQueryData(["me"], user),
+  });
+}
+
+export function useLogin() {
+  return useAuthMutation((input: LoginInput) =>
+    unwrap<AuthUser>(api.api.auth.login.$post({ json: input })),
+  );
+}
+
+export function useRegister() {
+  return useAuthMutation((input: RegisterInput) =>
+    unwrap<AuthUser>(api.api.auth.register.$post({ json: input })),
+  );
+}
+
+export function useLogout() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.api.auth.logout.$post()),
+    onSuccess: () => qc.setQueryData(["me"], null),
+  });
+}
+
+export function useUpdateProfile() {
+  return useAuthMutation((input: UpdateProfileInput) =>
+    unwrap<AuthUser>(api.api.auth.me.$patch({ json: input })),
+  );
+}
+
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: (input: ChangePasswordInput) =>
+      unwrap(api.api.auth.password.$post({ json: input })),
   });
 }

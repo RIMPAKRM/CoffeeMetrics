@@ -1,7 +1,8 @@
 "use client";
 
 import type { Period } from "@app/shared";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { CategoryDonut } from "@/components/dashboard/category-donut";
 import {
   LiveToggle,
@@ -9,6 +10,7 @@ import {
   PeriodSelector,
 } from "@/components/dashboard/controls";
 import { HourlyHeatmap } from "@/components/dashboard/hourly-heatmap";
+import { Insights } from "@/components/dashboard/insights";
 import { KpiCards } from "@/components/dashboard/kpi-cards";
 import { LiveOrders } from "@/components/dashboard/live-orders";
 import { RevenueChart } from "@/components/dashboard/revenue-chart";
@@ -19,15 +21,40 @@ import {
   useHourlyLoad,
   useLiveFeed,
   useLocations,
+  useMe,
   useRevenueDaily,
   useSummary,
   useTopItems,
 } from "@/lib/hooks";
 
-export default function DashboardPage() {
+function Dashboard() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const me = useMe();
+
   const [period, setPeriod] = useState<Period>(90);
-  const [locationId, setLocationId] = useState<number | undefined>(3);
   const [live, setLive] = useState(true);
+
+  // Selected location lives in the URL (?loc=) — shareable + palette can jump here
+  const locParam = searchParams.get("loc");
+  const locationId = locParam ? Number(locParam) : undefined;
+  const setLocationId = (id: number | undefined) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (id) params.set("loc", String(id));
+    else params.delete("loc");
+    const qs = params.toString();
+    router.replace(qs ? `/?${qs}` : "/", { scroll: false });
+  };
+
+  // One-time default: user's favorite location
+  const favApplied = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: one-shot apply, setLocationId always reads current searchParams
+  useEffect(() => {
+    if (favApplied.current || !me.isSuccess) return;
+    favApplied.current = true;
+    const fav = me.data?.favoriteLocationId;
+    if (fav && !searchParams.get("loc")) setLocationId(fav);
+  }, [me.isSuccess, me.data, searchParams]);
 
   const params = { period, locationId };
   const locations = useLocations();
@@ -65,6 +92,14 @@ export default function DashboardPage() {
       <div className="mt-4 grid items-start gap-4 sm:mt-6 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_310px]">
         <div className="flex min-w-0 flex-col gap-4 sm:gap-6">
           <KpiCards summary={summary.data} loading={summary.isPending} />
+          <Insights
+            hourly={hourly.data}
+            categories={categories.data}
+            summary={summary.data}
+            loading={
+              hourly.isPending || categories.isPending || summary.isPending
+            }
+          />
           <RevenueChart
             points={revenue.data}
             summary={summary.data}
@@ -83,5 +118,13 @@ export default function DashboardPage() {
         <LiveOrders feed={feed.data} live={live} loading={feed.isPending} />
       </div>
     </div>
+  );
+}
+
+export default function DashboardPage() {
+  return (
+    <Suspense fallback={null}>
+      <Dashboard />
+    </Suspense>
   );
 }

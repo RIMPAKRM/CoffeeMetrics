@@ -28,7 +28,7 @@ export function PeriodSelector({
           onClick={() => onChange(p)}
           className={`rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
             value === p
-              ? "bg-coffee-800 text-cream shadow-sm"
+              ? "bg-primary text-primary-foreground shadow-sm"
               : "text-coffee-600 hover:text-coffee-800"
           }`}
         >

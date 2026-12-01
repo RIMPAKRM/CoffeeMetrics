@@ -47,6 +47,51 @@ export const ordersQuerySchema = metricsQuerySchema.extend({
 });
 export type OrdersQuery = z.infer<typeof ordersQuerySchema>;
 
+// ---------- Auth ----------
+
+export const emailSchema = z
+  .email("Некорректный email")
+  .max(120)
+  .transform((v) => v.toLowerCase());
+
+export const passwordSchema = z
+  .string()
+  .min(6, "Минимум 6 символов")
+  .max(72, "Максимум 72 символа");
+
+export const registerSchema = z.object({
+  email: emailSchema,
+  name: z.string().trim().min(1, "Введите имя").max(60),
+  password: passwordSchema,
+});
+export type RegisterInput = z.infer<typeof registerSchema>;
+
+export const loginSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1, "Введите пароль").max(72),
+});
+export type LoginInput = z.infer<typeof loginSchema>;
+
+export const updateProfileSchema = z.object({
+  name: z.string().trim().min(1, "Введите имя").max(60).optional(),
+  favoriteLocationId: z.number().int().positive().nullable().optional(),
+});
+export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, "Введите текущий пароль").max(72),
+  newPassword: passwordSchema,
+});
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+export interface AuthUser {
+  id: number;
+  email: string;
+  name: string;
+  favoriteLocationId: number | null;
+  createdAt: string;
+}
+
 // ---------- Entities ----------
 
 export interface Location {

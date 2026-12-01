@@ -65,6 +65,11 @@ export function startOrderSimulator(): () => void {
           sql`INSERT INTO order_items (order_id, menu_item_id, qty, price) VALUES (${orderId}, ${itemId}, ${qty}, ${price})`,
         );
       }
+      // Orders cooking >20 min are handed out
+      db.run(sql`
+        UPDATE orders SET status = 'served'
+        WHERE status = 'preparing' AND created_at < ${now - 20 * 60_000}
+      `);
       logger.debug({ orderId, number: nextNumber, total }, "simulated order");
     } catch (err) {
       logger.error({ err }, "order simulator failed");

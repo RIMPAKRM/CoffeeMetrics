@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CATEGORY_COLORS } from "@app/shared";
+import { hashPassword } from "../lib/auth";
 import { addDays, startOfDay } from "../lib/time";
 import { sqlite } from "./index";
 
@@ -106,6 +107,31 @@ export function seedIfEmpty(log: (msg: string) => void): void {
   };
   if (row.c > 0) return;
   seed(log);
+}
+
+export const DEMO_USER = {
+  email: "demo@coffeemetrics.app",
+  password: "coffee123",
+  name: "Демо Управляющий",
+};
+
+/** Creates the demo account on any start — works on already-seeded DBs too. */
+export function ensureDemoUser(log: (msg: string) => void): void {
+  const existing = sqlite
+    .prepare("SELECT id FROM users WHERE email = ?")
+    .get(DEMO_USER.email) as { id: number } | undefined;
+  if (existing) return;
+  sqlite
+    .prepare(
+      "INSERT INTO users (email, name, password_hash, created_at) VALUES (?, ?, ?, ?)",
+    )
+    .run(
+      DEMO_USER.email,
+      DEMO_USER.name,
+      hashPassword(DEMO_USER.password),
+      Date.now(),
+    );
+  log(`Demo user created: ${DEMO_USER.email} / ${DEMO_USER.password}`);
 }
 
 export function seed(log: (msg: string) => void = console.log): void {

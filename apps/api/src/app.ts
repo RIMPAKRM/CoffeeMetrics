@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { env } from "./env";
 import { logger } from "./lib/logger";
+import { authRoutes } from "./routes/auth";
 import { locationsRoutes } from "./routes/locations";
 import { menuRoutes } from "./routes/menu";
 import { metricsRoutes } from "./routes/metrics";
@@ -60,6 +61,7 @@ export function createApp() {
     .get("/health", (c) =>
       c.json({ data: { status: "ok", time: new Date().toISOString() } }),
     )
+    .route("/auth", authRoutes)
     .route("/metrics", metricsRoutes)
     .route("/orders", ordersRoutes)
     .route("/menu", menuRoutes)

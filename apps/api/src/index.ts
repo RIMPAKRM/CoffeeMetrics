@@ -1,12 +1,13 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app";
-import { seedIfEmpty } from "./db/seed";
+import { ensureDemoUser, seedIfEmpty } from "./db/seed";
 import { env } from "./env";
 import { logger } from "./lib/logger";
 import { startOrderSimulator } from "./lib/simulator";
 
 if (env.SEED_ON_START) {
   seedIfEmpty((msg) => logger.info(msg));
+  ensureDemoUser((msg) => logger.info(msg));
 }
 
 const app = createApp();

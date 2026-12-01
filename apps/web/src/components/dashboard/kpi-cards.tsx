@@ -2,6 +2,7 @@
 
 import type { Summary } from "@app/shared";
 import { TrendingDown, TrendingUp } from "lucide-react";
+import { AnimatedNumber } from "@/components/animated-number";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDelta, formatInt, formatTengeCompact } from "@/lib/format";
@@ -26,11 +27,14 @@ function KpiCard({
   value,
   delta,
   footnote,
+  format,
 }: {
   label: string;
-  value: string;
+  /** Numeric value → animated; string → static. */
+  value: number | string;
   delta: number;
   footnote: string;
+  format?: (v: number) => string;
 }) {
   return (
     <Card className="flex flex-col gap-1.5 rounded-2xl border-border/70 p-4 shadow-[0_1px_3px_rgba(60,40,20,0.06)] sm:p-5">
@@ -41,7 +45,11 @@ function KpiCard({
         </span>
       </div>
       <div className="truncate text-[20px] leading-tight font-semibold tracking-tight text-coffee-950 sm:text-[28px]">
-        {value}
+        {typeof value === "number" ? (
+          <AnimatedNumber value={value} format={format ?? formatInt} />
+        ) : (
+          value
+        )}
       </div>
       <div className="text-xs text-muted-foreground">{footnote}</div>
     </Card>
@@ -75,19 +83,21 @@ export function KpiCards({
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
       <KpiCard
         label="Выручка"
-        value={formatTengeCompact(summary.revenue)}
+        value={summary.revenue}
+        format={formatTengeCompact}
         delta={summary.revenueDeltaPct}
         footnote={`пред. период: ${formatTengeCompact(summary.prevRevenue)}`}
       />
       <KpiCard
         label="Заказы"
-        value={formatInt(summary.orders)}
+        value={summary.orders}
         delta={summary.ordersDeltaPct}
         footnote={`пред. период: ${formatInt(summary.prevOrders)}`}
       />
       <KpiCard
         label="Средний чек"
-        value={formatTengeCompact(summary.avgCheck)}
+        value={summary.avgCheck}
+        format={formatTengeCompact}
         delta={summary.avgCheckDeltaPct}
         footnote={`пред. период: ${formatTengeCompact(summary.prevAvgCheck)}`}
       />

@@ -12,10 +12,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Download,
   Search,
   X,
 } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { PeriodSelector } from "@/components/dashboard/controls";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -36,6 +38,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { api, unwrap } from "@/lib/api";
 import { formatDateTime, formatTenge } from "@/lib/format";
 import { useLocations, useOrders } from "@/lib/hooks";
 
@@ -67,12 +70,16 @@ function itemsLabel(o: Order) {
     .join(", ");
 }
 
+const csvCell = (v: string | number) =>
+  typeof v === "number" ? String(v) : `"${v.replaceAll('"', '""')}"`;
+
 export default function OrdersPage() {
   const [period, setPeriod] = useState<Period>(30);
   const [locationId, setLocationId] = useState<number | undefined>(undefined);
   const [status, setStatus] = useState<OrderStatus | undefined>(undefined);
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  const [exporting, setExporting] = useState(false);
 
   const locations = useLocations();
   const orders = useOrders({
@@ -87,6 +94,51 @@ export default function OrdersPage() {
 
   const resetPage = () => setPage(1);
 
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const data = await unwrap<{ items: Order[] }>(
+        api.api.orders.$get({
+          query: {
+            period: String(period),
+            locationId: locationId ? String(locationId) : undefined,
+            status,
+            page: "1",
+            pageSize: "100",
+            q: q || undefined,
+          },
+        }),
+      );
+      const rows = [
+        ["Заказ", "Время", "Точка", "Позиции", "Сумма", "Статус"].join(";"),
+        ...data.items.map((o) =>
+          [
+            `#${o.number}`,
+            csvCell(formatDateTime(o.createdAt)),
+            csvCell(o.locationName),
+            csvCell(itemsLabel(o)),
+            o.total,
+            csvCell(ORDER_STATUS_LABELS[o.status]),
+          ].join(";"),
+        ),
+      ];
+      const blob = new Blob([`﻿${rows.join("\r\n")}`], {
+        type: "text/csv;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `orders-${period}d.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success(`Экспортировано заказов: ${data.items.length}`);
+    } catch {
+      toast.error("Не удалось выгрузить CSV");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="p-4 sm:p-6 lg:p-8">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -100,13 +152,24 @@ export default function OrdersPage() {
               : "Загрузка…"}
           </p>
         </div>
-        <PeriodSelector
-          value={period}
-          onChange={(p) => {
-            setPeriod(p);
-            resetPage();
-          }}
-        />
+        <div className="flex flex-wrap items-center gap-3">
+          <PeriodSelector
+            value={period}
+            onChange={(p) => {
+              setPeriod(p);
+              resetPage();
+            }}
+          />
+          <Button
+            variant="outline"
+            onClick={exportCsv}
+            disabled={exporting}
+            className="h-10 rounded-full border-border bg-card px-4 text-sm font-medium"
+          >
+            <Download className="size-4" />
+            {exporting ? "Выгрузка…" : "CSV"}
+          </Button>
+        </div>
       </header>
 
       <Card className="mt-4 rounded-2xl border-border/70 shadow-[0_1px_3px_rgba(60,40,20,0.06)] sm:mt-6">
